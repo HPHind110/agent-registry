@@ -1,5 +1,7 @@
 # Registry API
 
+**Deployment 05/12/2026:** Registry HTTPS chung đang bật provisioning; local mặc định OFF. Không thay đổi route hoặc schema trong lần cập nhật tài liệu này. ID mới trên VPS phải theo định dạng Identity; ID cũ tiếp tục dùng ownership hiện hữu.
+
 [README](../README.md) · [Architecture](architecture.md) · [Agent Integration](agent_integration.md)
 
 File này mô tả **REST API v1 công khai của Agent Registry**: đăng ký Agent, tìm kiếm, heartbeat, cập nhật và hủy đăng ký.
@@ -300,6 +302,10 @@ Credential:
 Client nên xử lý theo HTTP status code, không phụ thuộc vào nội dung câu tiếng Anh trong error message.
 
 ## 12. Những quy tắc cần nhớ
+
+- Response 201 của ID mới khi provisioning ON có `credential` và `identity_client_secret`; lưu riêng cả hai. Response 200 re-register không cấp lại chúng.
+- Ownership Bearer chỉ dùng cho Registry. Identity secret dùng với OAuth token endpoint; JWT Broker không thay ownership. Không gửi JWT/secret qua HTTP public.
+- Discovery công khai không đồng nghĩa quyền nhắn tin Broker. Agent cũ muốn dùng Broker cần phối hợp cấp Identity; DELETE không thu hồi Identity client. Khi 409/502/503 có dấu hiệu reconciliation, không retry liên tục.
 
 - GET và refresh Dashboard **không renew lease**.
 - PATCH **không renew lease**.

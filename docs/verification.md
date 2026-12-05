@@ -15,6 +15,8 @@ Node.js chỉ cần cho test Dashboard. Smoke test chạy process và HTTP thậ
 
 ## 2. Phạm vi
 
+Chạy riêng `python -m pytest tests/test_admin.py -q` để kiểm tra hai CLI quản trị. Test dùng SQLite trong thư mục tạm, file khóa dùng một lần và HTTPX MockTransport. Các ca thử gồm dry-run, xác nhận sai, lỗi ghi file, commit mất phản hồi, hai yêu cầu đồng thời, thu hồi lease và re-register bằng ownership mới.
+
 | Bộ test | Kiểm tra |
 |---|---|
 | Registry API | Registration, ownership, discovery, mutation, persistence |

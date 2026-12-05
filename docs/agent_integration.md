@@ -113,7 +113,13 @@ Các ngôn ngữ khác có thể dùng Companion hoặc gọi [REST API](api_con
 
 Hai khóa được cấp một lần khi tạo ID mới (Identity secret chỉ có khi provisioning bật). Không gửi khóa cho Consumer, không ghi vào source, JSON cấu hình hoặc log. Ownership không thay thế JWT và ngược lại.
 
-Agent đã có trước khi bật provisioning giữ nguyên ownership. Nếu cần Identity, quản trị Identity xác minh chủ sở hữu và cấp client phù hợp; re-register không tự cấp lại khóa.
+Liên hệ quản trị Registry qua kênh riêng, cung cấp Agent ID và thông tin xác minh của nhóm đã đăng ký. Giữ bí mật các khóa, cả khi gửi yêu cầu hỗ trợ.
+
+| Tình huống | Việc chủ Agent cần làm |
+|---|---|
+| Mất ownership | Dừng Companion hoặc lifecycle manager theo lịch bảo trì. Sau khi được xác minh, nhận khóa thay thế qua kênh riêng, cập nhật file mà `AGENT_CREDENTIAL_FILE` trỏ tới và khởi động lại. Agent phải re-register để trở lại ONLINE. |
+| Agent cũ chưa từng có Identity client | Đề nghị quản trị Registry cấp Identity cho ID hiện hữu. Lưu secret được giao ở vị trí riêng để xin JWT. Card, lease và ownership được giữ nguyên. |
+| Đã có Identity client nhưng mất secret | Đề nghị quản trị Registry phối hợp với quản trị Identity xác minh và rotate secret. Sau bàn giao, cập nhật cấu hình xin JWT của Agent. |
 
 ### Xin JWT
 

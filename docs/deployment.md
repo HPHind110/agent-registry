@@ -113,7 +113,7 @@ Systemd nạp file môi trường theo thứ tự; giá trị từ file sau ghi 
 
 Kiểm tra service JWT với Identity bằng HTTPX và TLS mặc định trước khi kích hoạt. Không in JWT. Sau khi restart, kiểm tra cấu hình runtime và thử tạo ID được phép; health check không xác nhận provisioning thành công.
 
-Agent cũ giữ ownership. Muốn cấp Identity, xác minh chủ sở hữu và phối hợp với quản trị Identity; không DELETE rồi đăng ký lại.
+Agent cũ giữ ownership. Quản trị Registry có thể cấp Identity cho Agent đã xác minh theo [quy trình bảo trì](#operator-tools).
 
 ### Đối soát
 
@@ -182,6 +182,53 @@ git log --oneline HEAD..origin/main
 Sau khi cập nhật, restart, kiểm tra health, ownership và lifecycle. Khi triển khai code mới với Identity tạm tắt, đóng admission để không tạo ID thiếu Identity. Chỉ dùng `UnsetEnvironment=REGISTRY_JOIN_TOKEN` khi provisioning OFF và open registration OFF; gỡ khi bật lại Identity.
 
 ## 7. Rollback và phục hồi
+
+<a id="operator-tools"></a>
+
+### Cấp lại ownership hoặc cấp Identity cho Agent cũ
+
+**Chuẩn bị.** Xác minh chủ sở hữu qua kênh đã biết của nhóm đăng ký, ghi nhận phê duyệt, Agent ID, người nhận và loại thao tác. ID hay Join Token đơn lẻ không chứng minh quyền sở hữu. Nếu nhóm đã có Identity client và chỉ mất secret, chuyển yêu cầu tới quản trị Identity theo [quy trình rotate-secret](https://github.com/alaireselene/distributed-system-agentic/blob/main/docs/iris-deployment.md).
+
+1. Hẹn cửa sổ bảo trì, yêu cầu Provider dừng lifecycle manager của Agent. Dừng Registry bằng `sudo systemctl stop agent-registry`. Phối hợp dừng các replica, job, CLI và phiên SQLite có thể ghi cùng DB. Kiểm tra tiến trình và file đang mở (kể cả WAL/SHM); trạng thái của một unit chưa xác nhận mọi writer đã dừng.
+2. Đăng nhập bằng tài khoản service, ví dụ `sudo -iu registryadmin`. Chạy bước backup SQLite ở mục 6 sau khi dừng writer. Chỉ tiếp tục khi snapshot mới đọc được và `PRAGMA integrity_check` trả `ok`.
+3. Chuẩn bị thư mục riêng ngoài Git trên đĩa cục bộ bền vững. Kiểm tra đường dẫn DB thực tế của service và dùng tên file đầu ra mới cho mỗi lượt đã duyệt.
+
+~~~bash
+cd /home/registryadmin/agent-registry
+umask 077
+db=/var/lib/agent-registry/registry.db
+id=team_06_finance
+keys="$HOME/registry-handoffs"
+install -d -m 700 "$keys"
+~~~
+
+**Chọn đúng một thao tác.** Dry-run chỉ đọc Registry, kiểm tra ID và, với Identity, reservation hiện có. Nó không xác minh client từ xa. Đối chiếu DB, ID rồi chạy apply và nhập lại chính xác ID khi được hỏi.
+
+~~~bash
+./.venv/bin/python -m scripts.reset_ownership --database "$db" --agent-id "$id" --dry-run
+./.venv/bin/python -m scripts.reset_ownership --database "$db" --agent-id "$id" \
+  --secret-file "$keys/agent-$id.credential" --apply
+~~~
+
+Reset ghi khóa mới vào file riêng trước khi commit. Card và ngày đăng ký được giữ lại. Khóa cũ mất hiệu lực, lease bị thu hồi và trạng thái thành UNREGISTERED. Nếu kết quả commit chưa rõ, bảo vệ file này; trước khi bàn giao, đối chiếu hash của file với record trong phiên quản trị riêng, chỉ báo kết quả khớp/không khớp. Tránh in khóa, hash hoặc reset thêm lần nữa.
+
+~~~bash
+export IDENTITY_URL=https://identity.truongson.dev
+export REGISTRY_IDENTITY_CLIENT_ID=registry
+./.venv/bin/python -m scripts.provision_identity --database "$db" --agent-id "$id" --dry-run
+./.venv/bin/python -m scripts.provision_identity --database "$db" --agent-id "$id" \
+  --secret-file "$keys/agent-$id.identity-secret" --apply
+~~~
+
+CLI Identity đọc `REGISTRY_IDENTITY_CLIENT_SECRET` từ môi trường riêng hoặc hỏi trong terminal với ký tự được ẩn. Tránh source/eval EnvironmentFile của systemd, đưa secret vào argv hoặc dump môi trường. ID phải hợp lệ theo contract Identity. Registry giữ chỗ trong DB, giải phóng khóa ghi khi gọi mạng rồi đồng bộ file secret xuống đĩa trước khi xóa reservation. Thao tác này giữ nguyên card và lease.
+
+**Xử lý kết quả.** Mã 0 là thành công. Mã 2 yêu cầu kiểm tra đầu vào, xác nhận, quyền file hoặc lỗi đã biết; file rỗng hay chưa hoàn chỉnh có thể còn lại. Mã 3 yêu cầu đối soát. Sau mất điện, ngắt tiến trình hoặc lỗi đĩa, luôn giữ nguyên file và kiểm tra reservation theo ID trước khi quyết định thử lại. Không giao file chưa xác minh. File đã tồn tại không bị ghi đè.
+
+Reservation của CLI có attempt bắt đầu bằng `adm-` và thuộc về một **card đã tồn tại**. Khi gặp 409, timeout, phản hồi không hợp lệ hoặc lỗi lưu secret sau khi Identity tạo client, dừng yêu cầu tạo. Xác minh cùng quản trị Identity. Nếu client đã có và file không dùng được, Identity admin xử lý recovery/rotation. Nếu file đã lưu và ownership, client, secret đều đã xác minh, có thể hoàn tất đối soát. Nếu Identity xác nhận chưa có client và mọi request đã kết thúc, có thể giải phóng reservation để duyệt lượt mới. Trong cửa sổ bảo trì có backup, kiểm tra đúng card rồi chỉ xóa dòng khớp **cả ID và attempt đã kiểm chứng** trong transaction; commit khi đúng một dòng bị tác động. Quy trình cho registration mới ở trên dùng điều kiện khác. Không tự restore toàn DB để hoàn tác thao tác Identity.
+
+**Bàn giao.** Thoát phiên service nếu cần quyền quản lý unit. Chạy `sudo systemctl start agent-registry` và kiểm tra `curl -fsS http://127.0.0.1:8000/v1/health`. Giao secret qua kênh mã hóa đã xác minh người nhận. Với reset ownership, Provider cập nhật file credential, bật lại manager và xác nhận re-register 200, heartbeat 200, trạng thái ONLINE. Với Identity, Provider thử xin JWT Broker qua HTTPS, đồng thời bật lại manager dùng ownership cũ. Sau khi người nhận xác nhận, xử lý bản bàn giao theo chính sách lưu giữ khóa.
+
+### Rollback ứng dụng và cơ sở dữ liệu
 
 Rollback cấu hình/code không mặc nhiên cần restore DB. Giữ dữ liệu hiện hành. Trước khi quay về bản code không hiểu reservation, đóng admission cho ID mới trên mọi worker và đối soát toàn bộ reservation. Nếu bản cũ không hỗ trợ admission, không đưa nó ra Internet khi chưa có cơ chế chặn đăng ký tương đương. Nếu bật lại Identity, giữ admission hợp lệ. Rollback không thu hồi các client Identity đã tạo.
 

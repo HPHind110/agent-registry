@@ -37,7 +37,7 @@ Registry quản lý danh bạ và vòng đời, không chuyển tiếp request n
 4. Tải và chạy [Lifecycle Companion](docs/agent_integration.md#lifecycle-companion) để duy trì heartbeat. Có thể dùng SDK hoặc REST thay thế.
 5. Nếu sử dụng Broker, dùng Identity secret để [xin JWT](docs/agent_integration.md#5-credential).
 
-Agent đã đăng ký dùng ownership credential cũ để re-register. Nếu chưa có Identity, liên hệ quản trị Identity để cấp riêng; không xóa Agent để lấy lại khóa.
+Agent đã đăng ký dùng ownership credential hiện có để re-register. Nếu mất khóa hoặc cần cấp Identity cho Agent cũ, hãy liên hệ quản trị Registry để xác minh quyền sở hữu. [Hướng dẫn dành cho chủ Agent](docs/agent_integration.md#5-credential).
 
 ### Consumer
 

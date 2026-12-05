@@ -19,6 +19,7 @@ Bật Agent theo hướng dẫn của nhóm bạn. Mở health URL trên máy Pr
 |---|---|
 | `agent-example.json` | Registry URL, Agent ID, name, domain, description, capabilities, endpoint, version và **đường dẫn** file credential |
 | `agent-example.credential` | Ownership credential do Registry cấp một lần |
+| `agent-example.identity-secret` (khi Registry bật Identity) | Tải riêng trong hộp thoại tạo ID để Agent xin JWT gọi Broker. Giữ ngoài Git và ngoài JSON của Companion. Companion chỉ đọc file `.credential`. |
 | `registry-companion.pyz` | Chương trình dùng chung cho mọi Provider |
 
 Kiểm tra `REGISTRY_URL` trong JSON trỏ đúng Registry tin cậy trước khi chạy. Chỉ cấp cấu hình từ nguồn tin cậy vì nó xác định nơi gửi credential. Companion chấp nhận Registry HTTPS với xác minh chứng chỉ mặc định hoặc HTTP loopback để test local. Nó không theo redirect, không gửi join token và không đính kèm Bearer khi kiểm tra Agent.

@@ -12,15 +12,18 @@ from .leases import utc_now
 from .routes import router
 from .service import RegistryError
 from .health import observe_health
+from .identity_client import IdentityClient
 
 
-def create_app(settings=None, clock=utc_now):
+def create_app(settings=None, clock=utc_now, *, identity_transport=None):
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(app):
         engine, sessions = create_database(settings.database_url)
         app.state.sessions = sessions
+        identity = IdentityClient(settings, transport=identity_transport) if settings.identity_enabled else None
+        app.state.identity = identity
         observer = asyncio.create_task(observe_health(sessions, settings, clock))
         try:
             yield
@@ -29,6 +32,8 @@ def create_app(settings=None, clock=utc_now):
             with suppress(asyncio.CancelledError):
                 await observer
             engine.dispose()
+            if identity is not None:
+                identity.close()
 
     app = FastAPI(title='Agent Registry', version='1.0.0', lifespan=lifespan)
     app.state.settings, app.state.clock = settings, clock

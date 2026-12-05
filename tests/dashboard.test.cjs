@@ -20,14 +20,15 @@ class Element {
   focus() {}
   select() {}
 }
-function fixture() {
+function fixture(identitySecret) {
   const nodes = new Map([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element()]));
   const requests = [], records = new Map(), timers = [];
   const secret = 'test-only-credential';
-  const blobs = [], revoked = [];
+  const blobs = [], revoked = [], links = [];
   const context = vm.createContext({
     Blob, URL: {createObjectURL(blob) { blobs.push(blob); return 'blob:local'; }, revokeObjectURL(url) { revoked.push(url); }},
-    document: {getElementById: id => { assert.ok(nodes.has(id), `Missing DOM ID ${id}`); return nodes.get(id); }, createElement: () => new Element()},
+    document: {getElementById: id => { assert.ok(nodes.has(id), `Missing DOM ID ${id}`); return nodes.get(id); },
+      createElement(tag) { const element = new Element(); if (tag === 'a') links.push(element); return element; }},
     window: {location: {origin:'https://registry.test'}, addEventListener() {}}, navigator: {clipboard: {async writeText() {}}},
     URLSearchParams, AbortController, setTimeout, clearTimeout, setInterval(fn) { timers.push(fn); },
     fetch: async (url, options) => {
@@ -44,7 +45,7 @@ function fixture() {
         if (existing && options.headers.Authorization !== 'Bearer ' + secret) return reply(401, {});
         const result = {...body, registered_at:'2026-01-01T00:00:00Z', updated_at:'2026-01-01T00:00:00Z', last_heartbeat:'2026-01-01T00:00:00Z', lease_expires_at:'2026-01-01T00:00:30Z', status:'ONLINE'};
         records.set(body.agent_id, result);
-        return reply(existing ? 200 : 201, existing ? result : {...result, credential:secret});
+        return reply(existing ? 200 : 201, existing ? result : {...result, credential:secret, identity_client_secret:identitySecret});
       }
       if (options.headers.Authorization !== 'Bearer ' + secret) return reply(401, {});
       if (!row) return reply(404, {});
@@ -54,7 +55,7 @@ function fixture() {
     }
   });
   vm.runInContext(source, context);
-  return {nodes, requests, records, context, secret, timers, blobs, revoked, run: expression => vm.runInContext(expression, context)};
+  return {nodes, requests, records, context, secret, timers, blobs, revoked, links, run: expression => vm.runInContext(expression, context)};
 }
 async function create(f, id = 'generic-1') {
   f.run("openEditor('create')");
@@ -122,6 +123,7 @@ test('switching Agent clears credentials and arbitrary card text remains plain t
 
 test('onboarding exports the key and public template separately on click only', async () => {
   const f = fixture(); await create(f);
+  assert.equal(f.nodes.get('identity-section').hidden, true);
   const posts = f.requests.filter(r => r.method === 'POST');
   assert.equal(posts.length, 1);
   assert.equal(posts[0].headers['X-Registry-Join-Token'], 'test-join');
@@ -141,6 +143,24 @@ test('onboarding exports the key and public template separately on click only', 
   assert.equal(f.blobs.length, 2);
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(f.revoked.length, 2);
+});
+
+test('initial creation offers a separate one-time Identity download', async () => {
+  const identity = 'identity-test-only';
+  const f = fixture(identity); await create(f);
+  assert.equal(f.nodes.get('identity-section').hidden, false);
+  assert.equal(f.nodes.get('identity-secret').value, identity);
+  for (const id of ['download-key', 'download-config', 'download-identity']) f.nodes.get(id).onclick();
+  assert.deepEqual(f.links.filter(link => link.clicked).map(link => link.download),
+    ['agent-generic-1.credential', 'agent-generic-1.json', 'agent-generic-1.identity-secret']);
+  assert.equal(await f.blobs[0].text(), f.secret);
+  assert.ok(!(await f.blobs[1].text()).includes(identity));
+  assert.equal(await f.blobs[2].text(), identity);
+  f.nodes.get('secret').close();
+  f.nodes.get('download-identity').onclick();
+  assert.equal(f.nodes.get('identity-secret').value, '');
+  assert.equal(f.blobs.length, 3);
+  assert.match(f.run("errorText(409, {detail:'Identity provisioning pending. Contact the Registry operator.'})"), /Identity provisioning pending/);
 });
 
 test('dashboard has no heartbeat request or button', () => { assert.doesNotMatch(source, /\/heartbeat/); assert.doesNotMatch(html, /id="heartbeat-agent"/); });

@@ -80,6 +80,8 @@ Ví dụ một Provider cung cấp chức năng dự báo:
 
 ### Bước 2 — Đăng ký qua Dashboard
 
+Nếu quản trị viên bật cấp tài khoản Identity, khi **tạo ID mới** Dashboard cho tải thêm `agent-<id>.identity-secret`. Lưu file này để Agent xin JWT gọi Broker. File `.credential` vẫn dùng riêng cho Registry và Companion. Hai khóa chỉ được cấp ở lần tạo thành công. [Hợp đồng đăng ký](docs/api_contract.md) · [Cấu hình và đối soát](docs/deployment.md#identity-auto-provisioning).
+
 1. Bật HTTP Agent theo hướng dẫn của nhóm phát triển.
 2. Mở [Registry Dashboard](https://103-180-134-53.sslip.io/) → **Đăng ký Agent**, nhập các trường của Agent Card.
 3. Khi tạo **Agent ID mới**, nhập **Join Token** được nhóm vận hành cấp qua kênh riêng. ID đã tồn tại cần **ownership credential** tương ứng để đăng ký lại.

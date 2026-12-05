@@ -85,6 +85,20 @@ Nếu ID chưa tồn tại:
 
 Credential chỉ được trả khi tạo mới và cần được lưu lại.
 
+Khi backend bật `REGISTRY_IDENTITY_PROVISIONING=1`, ID **mới** phải khớp `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`. Sau admission, Registry giữ chỗ ID, xin JWT của service Registry rồi gửi duy nhất `{"agent_id":"..."}` tới Identity. Identity chọn grants. Khi Identity trả 201 hợp lệ và SQLite đã commit card, response Registry 201 có thêm `identity_client_secret` bên cạnh `credential` và các trường hiện có. Lưu cả hai khóa ngay. Header `Cache-Control: no-store` áp dụng cho response đăng ký. Khi tính năng tắt, response tạo mới chỉ cấp credential Registry.
+
+Re-register 200 và các API đọc/lifecycle đều bỏ trường `identity_client_secret`. DELETE chỉ xóa card tại Registry. Nếu tạo lại ID đã có tài khoản Identity, Identity trả 409 và yêu cầu đối soát. ID cũ chứa dấu chấm hoặc dài hơn 64 ký tự tiếp tục sử dụng credential và endpoint Registry hiện hữu.
+
+| Sự cố khi tạo ID mới | HTTP từ Registry | Xử lý |
+|---|---|---|
+| ID ngoài định dạng hoặc Identity từ chối payload (400) | 422 | Sửa dữ liệu trước khi gửi |
+| Lấy token thất bại | 502 cho cấu hình/response sai, 503 cho mạng hoặc dịch vụ tạm lỗi | Chưa gửi yêu cầu tạo client |
+| Identity từ chối token (401) hoặc scope (403) tại `/clients` | 502 | Kiểm tra service credential/grant; lần thử sau 401 sẽ xin token mới |
+| ID đang được giữ chỗ hoặc Identity báo client đã có | 409 | Chờ lượt đang chạy hoặc liên hệ vận hành |
+| Timeout, 5xx, phản hồi 201 sai cấu trúc hoặc commit cuối chưa xác nhận | 503 cho lỗi mạng/DB/5xx, 502 cho phản hồi sai | Dừng retry, đối soát cùng nhóm Identity |
+
+Bản giữ chỗ không xuất hiện trong lookup/discovery. [Quy trình đối soát](deployment.md#identity-auto-provisioning).
+
 ### Re-register Agent đã có
 
 Gửi lại cùng endpoint:

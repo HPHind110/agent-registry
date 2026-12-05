@@ -3,6 +3,21 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 
+def validate_identity(url_value, client_id, secret):
+    try:
+        url = urlsplit(url_value)
+        valid = (url.scheme == 'https' and url.hostname and url.username is None
+                 and url.path in ('', '/') and not url.query and not url.fragment
+                 and not any(c.isspace() or c in '\\?#' for c in url_value)
+                 and url.port != 0)
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError('IDENTITY_URL must be an HTTPS origin')
+    if not client_id.strip() or not secret.strip():
+        raise ValueError('Identity provisioning requires Registry Identity client ID and secret')
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = 'sqlite:///./registry.db'
@@ -19,18 +34,7 @@ class Settings:
 
     def __post_init__(self):
         if self.identity_enabled:
-            try:
-                url = urlsplit(self.identity_url)
-                valid = (url.scheme == 'https' and url.hostname and url.username is None
-                         and url.path in ('', '/') and not url.query and not url.fragment
-                         and not any(c.isspace() or c in '\\?#' for c in self.identity_url)
-                         and url.port != 0)
-            except ValueError:
-                valid = False
-            if not valid:
-                raise ValueError('IDENTITY_URL must be an HTTPS origin')
-            if not self.identity_client_id.strip() or not self.identity_client_secret.strip():
-                raise ValueError('Identity provisioning requires Registry Identity client ID and secret')
+            validate_identity(self.identity_url, self.identity_client_id, self.identity_client_secret)
             if not self.join_token or not self.join_token.strip():
                 raise ValueError('REGISTRY_JOIN_TOKEN is required when Identity provisioning is enabled')
         if not 0 < self.heartbeat_seconds < self.ttl_seconds:

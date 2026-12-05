@@ -50,6 +50,8 @@ Gửi POST /v1/agents với card đầy đủ và ownership Bearer của ID hi�
 
 Join Token không thay ownership. Các ID cũ vẫn được phép re-register ngay cả khi không khớp định dạng ID mới của Identity.
 
+Join Token chỉ cấp quyền tạo ID mới. API re-register không trả khóa mới. Nếu mất ownership, chủ Agent liên hệ quản trị Registry để xác minh và cấp lại ngoài API. [Hướng dẫn cho chủ Agent](agent_integration.md#5-credential).
+
 ## 4. Discovery và lookup
 
 ```http

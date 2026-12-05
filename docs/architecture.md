@@ -56,6 +56,8 @@ Reservation ngăn tạo trùng khi kết quả bên Identity chưa rõ. Khi tạ
 
 Re-register xác thực ownership, cập nhật card và gia hạn lease; không tạo Identity client lần nữa.
 
+Công cụ quản trị chạy cục bộ với quyền truy cập SQLite của tài khoản vận hành. Người vận hành xác minh chủ sở hữu qua kênh độc lập trước khi thay ownership hoặc cấp Identity cho Agent cũ. Khi thay ownership, cùng một transaction cập nhật hash và đưa Agent về UNREGISTERED. Khi cấp Identity, reservation tồn tại qua restart và chỉ được giải phóng sau khi khóa đã ghi bền vững hoặc đã xác nhận phía Identity từ chối tạo. [Quy trình vận hành](deployment.md#operator-tools).
+
 ## 4. Lifecycle
 
 ```mermaid

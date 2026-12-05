@@ -1,5 +1,7 @@
 # Registry Lifecycle Companion — Hướng dẫn Provider (Windows/Linux)
 
+**Cập nhật 05/12/2026:** Registry VPS đã bật Identity. Khi tạo ID mới, tải thêm file Identity client secret, lưu riêng ngoài Git. Companion v1.0 không thay đổi và không xin JWT. Agent cũ giữ ownership; liên hệ nhóm Identity nếu cần cấp tài khoản.
+
 Companion là một tiến trình nhỏ chạy trên máy Provider. Nó đọc hai file Dashboard cấp, kiểm tra sức khỏe Agent và duy trì lease. Agent có thể viết bằng Java, Go, Node.js, Python hoặc ngôn ngữ khác. Máy chạy Companion cần Python 3.11 trở lên. Không cần pip, SDK, quyền admin hoặc clone repo.
 
 ## 1. Chuẩn bị hai địa chỉ
@@ -12,7 +14,7 @@ Bật Agent theo hướng dẫn của nhóm bạn. Mở health URL trên máy Pr
 ## 2. Đăng ký Agent và chuẩn bị file cấu hình
 
 1. Mở [Dashboard của nhóm](https://103-180-134-53.sslip.io/). Chọn **Đăng ký Agent**, nhập card và join token do quản trị viên cấp qua kênh riêng. Nếu ID đã tồn tại, dùng credential của chủ sở hữu. Không tạo lại ID chỉ để dùng Companion.
-2. Ở hộp thoại thành công, bấm **Tải credential** và **Tải cấu hình JSON**. Đặt hai file trong thư mục chỉ tài khoản chạy Provider đọc được, ngoài Git. Giữ đúng tên file. Đường dẫn tương đối trong `AGENT_CREDENTIAL_FILE` được tính từ **thư mục chứa JSON**; đường dẫn tuyệt đối cũng dùng được.
+2. Ở hộp thoại thành công, bấm **Tải credential**, **Tải cấu hình JSON** và **Tải Identity client secret** nếu tạo ID mới trên VPS. Đặt JSON và credential trong thư mục chỉ tài khoản chạy Provider đọc được, ngoài Git. Giữ đúng tên file. Đường dẫn tương đối trong `AGENT_CREDENTIAL_FILE` được tính từ **thư mục chứa JSON**; đường dẫn tuyệt đối cũng dùng được.
 3. Tải [registry-companion-kit.zip](https://github.com/HPHind110/agent-registry/releases/tag/companion-v1.0.0) rồi **giải nén toàn bộ** vào một thư mục cá nhân có quyền ghi, ngoài Git. Giữ nguyên bốn file trong cùng thư mục. Nếu dùng CLI trực tiếp, có thể tải [registry-companion.pyz](../downloads/registry-companion.pyz?raw=true). Trên GitHub có thể chọn **Download raw file**.
 
 | File | Nội dung |
@@ -66,6 +68,8 @@ python3 registry-companion.pyz start --config agent-example.json --health-url ht
 `check` chỉ đọc file và gửi GET. Thành công cho biết credential đọc được, Agent trả 2xx và card trên Registry khớp cấu hình. Registry hiện chỉ xác minh **ownership** khi nhận lệnh ghi có Bearer. `start` xác minh điều này bằng re-registration và lấy interval/TTL từ response.
 
 Để chạy lâu dài, giữ terminal Companion mở. Xem Agent trên Dashboard: trạng thái **ONLINE**, `last_heartbeat` và `lease_expires_at` tiến lên qua nhiều chu kỳ. Đóng Dashboard rồi mở lại cũng thấy heartbeat mới.
+
+**Lưu ý:** Không dùng Identity secret thay `.credential`. Không đưa JWT vào profile, không DELETE Agent để cấp lại khóa. Hướng dẫn xin JWT: [Agent Integration](agent_integration.md#5-credential).
 
 ## 4. Thử dừng và phục hồi
 

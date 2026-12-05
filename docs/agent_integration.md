@@ -1,5 +1,7 @@
 # Tích hợp Agent với Registry
 
+**Cập nhật 05/12/2026:** VPS chung đã bật Identity Auto-provisioning. ID mới được cấp ownership và Identity secret một lần; ID cũ cần phối hợp cấp Identity riêng. ID mới: 1–64 ký tự ASCII, bắt đầu bằng chữ/số, phần còn lại chỉ chữ/số, `_` hoặc `-`.
+
 [README](../README.md) · [Registry API](api_contract.md) · [Invocation Contract](invocation_contract.md)
 
 Mục tiêu của file này là trả lời một câu hỏi:
@@ -141,7 +143,7 @@ Consumer nhận hai bài mẫu về Hanoi từ News. Request nghiệp vụ gửi
 
 1. Khởi chạy dịch vụ nghiệp vụ của bạn. Chọn endpoint mà máy Consumer có thể gọi. Nếu URL chứa token hoặc thông tin bí mật, hãy tách thông tin đó khỏi URL trước khi công bố card.
 2. Mở [Dashboard HTTPS](https://103-180-134-53.sslip.io/), chọn **Đăng ký Agent**, điền card và join token do người vận hành cấp. Nếu đã có ID, chọn **Đăng ký lại** với ownership credential.
-3. Trong hộp thoại thành công, tải **credential** và **cấu hình JSON**. Chuyển hai file vào thư mục riêng của tài khoản chạy Provider, ví dụ `$HOME\agent-config`. Đặt cùng thư mục, giữ tên file credential khớp với JSON. Nếu trình duyệt tự thêm `(1)` vào tên file, sửa lại tên hoặc cập nhật đường dẫn. Credential là khóa bí mật duy nhất được cấp cho ID. Cấu hình chứa metadata công khai và đường dẫn khóa. Cả hai cách dưới đây đều dùng được sau khi đóng Dashboard.
+3. Trong hộp thoại thành công, tải **credential**, **cấu hình JSON** và **Identity client secret** (ID mới trên VPS). Chuyển JSON và credential vào thư mục riêng của tài khoản chạy Provider, ví dụ `$HOME\agent-config`. Đặt cùng thư mục, giữ tên file credential khớp với JSON. Nếu trình duyệt tự thêm `(1)` vào tên file, sửa lại tên hoặc cập nhật đường dẫn. Ownership credential và Identity secret là hai khóa riêng, cấp một lần. Lưu Identity secret ngoài Git, không nhúng vào JSON/Companion. Cấu hình chứa metadata công khai và đường dẫn khóa. Cả hai cách dưới đây đều dùng được sau khi đóng Dashboard.
 4. Nạp JSON trong PowerShell. Đổi `agent-text-team-a.json` thành tên file đã tải:
 
 ```powershell
@@ -277,7 +279,7 @@ Khi cần dùng Broker, hãy tạo ID qua Dashboard và tải cả hai file khó
 
 Để gọi Broker, dùng `POST /oauth/token` tại Identity qua HTTPS với HTTP Basic của Agent, form `grant_type=client_credentials`, `resource=urn:mi4304:staging:broker` và `scope` chứa quyền nghiệp vụ được cấp (ví dụ `broker:send`). Giữ JWT trong bộ nhớ cho tới khi cần làm mới. Khi chuyển từ hệ thống cũ, nhóm Identity kiểm tra ownership ngoài luồng, cấp tài khoản thích hợp và chuyển secret qua kênh riêng. Re-registration chỉ cập nhật card/lease. [Hợp đồng liên nhóm](https://github.com/alaireselene/distributed-system-agentic/blob/a981de66ef4ffa87e42ac86e935f956ae065dfd3/docs/infra-guide.md).
 
-Khi Agent ID được tạo lần đầu, Registry trả một credential.
+Khi Agent ID được tạo lần đầu, Registry trả ownership credential và, nếu provisioning bật, Identity client secret. Hai khóa không thay thế nhau.
 
 Credential dùng để chứng minh:
 
@@ -296,6 +298,32 @@ Không commit credential lên Git.
 Nếu đăng ký bằng Web trước, hãy lưu credential vào file rồi cấu hình Provider sử dụng đúng file đó.
 
 Registry hiện không có API lấy lại credential đã mất.
+
+### Kiểm tra cấp JWT (Agent, không phải service Registry)
+
+Dùng HTTPS issuer `https://identity.truongson.dev`. Ví dụ Python với httpx, đọc file secret riêng (không in token):
+
+```python
+from pathlib import Path
+from urllib.parse import quote_plus
+import httpx
+
+agent_id = "your-agent-id"
+secret = Path("path-to-your.identity-secret").read_text(encoding="utf-8-sig").strip()
+with httpx.Client(timeout=15, trust_env=False, follow_redirects=False) as client:
+    r = client.post(
+        "https://identity.truongson.dev/oauth/token",
+        auth=httpx.BasicAuth(quote_plus(agent_id), quote_plus(secret)),
+        data={"grant_type": "client_credentials",
+              "resource": "urn:mi4304:staging:broker",
+              "scope": "broker:send broker:receive broker:ack"},
+    )
+r.raise_for_status()
+token = r.json()["access_token"]  # giữ trong bộ nhớ; không in hoặc commit
+print("JWT received:", bool(token))
+```
+
+Yêu cầu scope thực sự cần và được cấp. HTTP 200 chứng minh cấp token; không chứng minh Broker xác minh chữ ký. Chỉ gửi token qua HTTPS tới Broker được nhóm Broker xác nhận. Tính đến 05/12/2026 luồng JWT Broker end-to-end còn chờ nghiệm thu. Consumer chỉ discovery không cần khóa; Consumer dùng Broker cần Identity riêng theo hợp đồng. Không dùng marker `https://pull.invalid` để gọi HTTP trực tiếp.
 
 ## 6. Provider không dùng Python
 

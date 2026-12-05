@@ -266,6 +266,17 @@ Khi shutdown bình thường, SDK cố gắng unregister.
 
 ## 5. Credential
 
+| Giá trị | Ai giữ và dùng vào việc gì |
+|---|---|
+| Join Token | Người đăng ký gửi Registry để xin tạo ID mới |
+| Registry ownership credential | Provider/Companion dùng làm Bearer cho heartbeat, cập nhật, re-register |
+| Identity client secret của Agent | Provider lưu riêng, dùng cùng Agent ID để xin JWT từ Identity |
+| JWT | Agent gửi Bearer tới Broker theo audience, scope và hạn dùng. JWT của service Registry có audience Identity và chỉ dùng trong backend |
+
+Khi cần dùng Broker, hãy tạo ID qua Dashboard và tải cả hai file khóa, hoặc dùng REST và lưu hai trường của response 201 vào hai file riêng có quyền truy cập giới hạn. SDK lifecycle hiện chỉ lưu ownership credential khi tự tạo ID. Với SDK này, hãy tạo trước qua Dashboard rồi cấu hình SDK dùng file ownership đã tải để giữ được cả hai khóa.
+
+Để gọi Broker, dùng `POST /oauth/token` tại Identity qua HTTPS với HTTP Basic của Agent, form `grant_type=client_credentials`, `resource=urn:mi4304:staging:broker` và `scope` chứa quyền nghiệp vụ được cấp (ví dụ `broker:send`). Giữ JWT trong bộ nhớ cho tới khi cần làm mới. Khi chuyển từ hệ thống cũ, nhóm Identity kiểm tra ownership ngoài luồng, cấp tài khoản thích hợp và chuyển secret qua kênh riêng. Re-registration chỉ cập nhật card/lease. [Hợp đồng liên nhóm](https://github.com/alaireselene/distributed-system-agentic/blob/a981de66ef4ffa87e42ac86e935f956ae065dfd3/docs/infra-guide.md).
+
 Khi Agent ID được tạo lần đầu, Registry trả một credential.
 
 Credential dùng để chứng minh:

@@ -24,6 +24,14 @@ class Base(DeclarativeBase):
     pass
 
 
+class IdentityReservation(Base):
+    """A committed row blocks replay across processes and restarts."""
+    __tablename__ = 'identity_reservations'
+    agent_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempt: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+
 class Agent(Base):
     __tablename__ = 'agents'
     agent_id: Mapped[str] = mapped_column(String(128), primary_key=True)

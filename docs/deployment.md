@@ -4,6 +4,46 @@
 
 Tài liệu này phân biệt **chạy Registry** (process/backend/database) với **truy cập Registry** (browser, CLI, HTTPS và REST API). Ví dụ dùng Ubuntu 24.04 và Windows PowerShell. Đường dẫn, username, IP và port phải được điều chỉnh theo môi trường thực tế.
 
+## Identity auto-provisioning
+
+**Chuẩn bị trên staging.** Xác nhận với nhóm Identity đúng issuer, tài khoản service `registry`, grant `identity:provision` cho audience `urn:mi4304:staging:identity`. Lấy service secret qua kênh riêng. Code chỉ gửi HTTPS tới origin cấu hình, dùng CA tin cậy mặc định và timeout mạng 4 giây theo từng thao tác HTTP. JWT được cache trong RAM theo từng process tới 30 giây trước khi hết hạn. Mặc định provisioning tắt.
+
+**Kích hoạt trên Ubuntu sau khi PR được duyệt.**
+
+1. Ghi SHA bản đang chạy, backup SQLite và kiểm tra snapshot theo mục sao lưu bên dưới. Đảm bảo mọi worker dùng cùng phiên bản Registry và cùng cấu hình admission khi mở đăng ký.
+2. Tạo file riêng trong thư mục được bảo vệ hiện có, bằng `sudo touch /etc/agent-registry/identity.env`, `sudo chmod 600 /etc/agent-registry/identity.env` và `sudoedit /etc/agent-registry/identity.env`. Điền bốn dòng dưới đây, thay giá trị trong ngoặc bằng secret thật trong editor. Giữ file ngoài Git và giữ bộ lọc log cho cả header lẫn body.
+
+~~~ini
+REGISTRY_IDENTITY_PROVISIONING=1
+IDENTITY_URL=https://identity.truongson.dev
+REGISTRY_IDENTITY_CLIENT_ID=registry
+REGISTRY_IDENTITY_CLIENT_SECRET=<service-secret-do-nhom-Identity-cap>
+~~~
+
+Khi bật tính năng, Registry cũng yêu cầu `REGISTRY_JOIN_TOKEN` có giá trị ngay lúc khởi động, kể cả nếu cấu hình local cho phép đăng ký mở.
+
+3. Trong drop-in của `sudo systemctl edit agent-registry`, thêm `EnvironmentFile=/etc/agent-registry/identity.env` trong phần `[Service]`, giữ dòng nạp admission hiện có. Cập nhật checkout tới commit đã duyệt theo quy trình bên dưới. Chạy `sudo systemctl daemon-reload`, `sudo systemctl restart agent-registry`, `systemctl is-active agent-registry` và kiểm tra `/v1/health`. Việc đổi environment chỉ cần restart Registry. Cấu hình sai cú pháp hoặc thiếu biến bắt buộc khi bật sẽ khiến Registry từ chối khởi động. Service secret/grant sai chỉ được phát hiện khi gọi Identity.
+4. Trên **Registry và Identity staging** đã được cấp quyền, tạo một ID thử mới qua Dashboard, tải hai khóa riêng, xác minh re-register và heartbeat bằng ownership. Dùng Identity secret xin JWT Broker theo hướng dẫn tích hợp, xác minh audience/scope trên Broker staging. Quan sát một Agent cũ tiếp tục gửi heartbeat. Một GET health thành công chỉ xác nhận kết nối Registry/DB.
+5. Để kiểm tra local với DB tạm và HTTP giả, chạy `python -m pytest tests/test_identity.py -q` và `node --test tests/dashboard.test.cjs`. Các test tự tạo service credential cho fixture.
+
+**Đối soát khi Registry trả lỗi “reconciliation”.** SQLite có thêm bảng `identity_reservations(agent_id, attempt, started_at)`. Mỗi dòng giữ một ID trước cuộc gọi mạng. Pending có thể là request đang chạy, process đã dừng hoặc Identity đã tạo client. Bảng chỉ lưu metadata, không lưu JWT, Agent secret hay ownership plaintext.
+
+1. Đợi request đang chạy hoàn tất. Kiểm tra card qua lookup và đọc bảng bằng `sqlite3 -readonly "$db" 'SELECT agent_id,attempt,started_at FROM identity_reservations;'`, với `db` là đường dẫn DB thật. Ghi lại ID, attempt, thời điểm UTC và mã HTTP. Chỉ trao đổi các dữ liệu này với nhóm Identity.
+2. Nếu card đã tồn tại nhưng người dùng mất response 201, xác minh chủ sở hữu qua kênh quản trị. Hai secret đã phát hành không thể đọc lại từ Registry. Nếu Identity đã có client mà Registry chưa có card, giữ nguyên reservation, kiểm tra chủ sở hữu và xử lý cùng Identity. Khi không thể khôi phục quyền dùng ID, có thể thống nhất ID mới với Provider. Không tự động xóa tài khoản hay đổi khóa của bên đang dùng ID.
+3. **Chỉ khi Identity xác nhận ID chưa có client, mọi yêu cầu tạo liên quan đã kết thúc, và Registry chưa có card**, dừng toàn bộ writer Registry, backup DB, đối chiếu lại ID và attempt. Trong sqlite3 dùng một transaction ngắn như dưới, thay hai placeholder bằng giá trị đã đối chiếu. Nếu `changes()` khác 1, dùng `ROLLBACK` và điều tra lại. Khi đúng 1, `COMMIT`, khởi động lại Registry và yêu cầu Provider đăng ký đúng một lần.
+
+~~~sql
+BEGIN IMMEDIATE;
+DELETE FROM identity_reservations
+ WHERE agent_id = '<verified-id>' AND attempt = '<verified-attempt>'
+   AND NOT EXISTS (SELECT 1 FROM agents WHERE agent_id = '<verified-id>');
+SELECT changes();
+~~~
+
+**Agent cũ.** Xác minh ownership với nhóm Provider và Identity. Với ID hợp lệ chưa có Identity client, quản trị Identity cấp client/grants cho đúng ID và gửi secret riêng cho chủ sở hữu. Với ID ngoài định dạng Identity, thống nhất identity mới với hai nhóm trước khi tích hợp Broker. Card Registry cũ và lịch heartbeat vẫn dùng được.
+
+**Rollback.** Để dừng cấp Identity cho các ID mới trên bản code này, đặt `REGISTRY_IDENTITY_PROVISIONING=0` rồi restart Registry. Các ID đang giữ chỗ vẫn bị chặn. ID mới khác sẽ chỉ nhận ownership credential nên cần thông báo cho Provider hoặc tạm đóng admission. Nếu quay lại binary trước PR, trước tiên phải đóng admission cho ID mới trên mọi worker và đối soát toàn bộ reservation vì binary cũ không biết bảng này. Giữ DB hiện tại, bao gồm card và ownership đã phát sinh sau rollout. Rollback code không hoàn tác các client Identity đã cấp.
+
 ## Rollout HTTPS và join token
 
 Địa chỉ Dashboard do nhóm cung cấp là [https://103-180-134-53.sslip.io](https://103-180-134-53.sslip.io). Browser, Provider và Consumer dùng cùng HTTPS origin cho API Registry. Trên Ubuntu, Caddy nhận HTTPS, chuyển tiếp tới Uvicorn trên loopback. systemd quản lý ứng dụng; SQLite nằm ngoài checkout. Phần này là quy trình cho người vận hành. Registry đã được xác minh thủ công bằng HTTPS và loopback health check trên VPS ngày 24/11/2026; điều đó không thay thế kiểm thử tất cả API hoặc tải production.

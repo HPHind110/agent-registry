@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -11,8 +12,27 @@ class Settings:
 
     join_token: str | None = field(default=None, repr=False)
     allow_open_registration: bool = False
+    identity_enabled: bool = False
+    identity_url: str = ''
+    identity_client_id: str = ''
+    identity_client_secret: str = field(default='', repr=False)
 
     def __post_init__(self):
+        if self.identity_enabled:
+            try:
+                url = urlsplit(self.identity_url)
+                valid = (url.scheme == 'https' and url.hostname and url.username is None
+                         and url.path in ('', '/') and not url.query and not url.fragment
+                         and not any(c.isspace() or c in '\\?#' for c in self.identity_url)
+                         and url.port != 0)
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError('IDENTITY_URL must be an HTTPS origin')
+            if not self.identity_client_id.strip() or not self.identity_client_secret.strip():
+                raise ValueError('Identity provisioning requires Registry Identity client ID and secret')
+            if not self.join_token or not self.join_token.strip():
+                raise ValueError('REGISTRY_JOIN_TOKEN is required when Identity provisioning is enabled')
         if not 0 < self.heartbeat_seconds < self.ttl_seconds:
             raise ValueError('Require 0 < heartbeat_seconds < ttl_seconds')
         if self.suspect_seconds is None:
@@ -22,7 +42,14 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        enabled = os.getenv('REGISTRY_IDENTITY_PROVISIONING', '0')
+        if enabled not in {'0', '1'}:
+            raise ValueError('REGISTRY_IDENTITY_PROVISIONING must be 0 or 1')
         return cls(
+            identity_enabled=enabled == '1',
+            identity_url=os.getenv('IDENTITY_URL', ''),
+            identity_client_id=os.getenv('REGISTRY_IDENTITY_CLIENT_ID', ''),
+            identity_client_secret=os.getenv('REGISTRY_IDENTITY_CLIENT_SECRET', ''),
             join_token=os.environ.get('REGISTRY_JOIN_TOKEN'),
             allow_open_registration=os.getenv('REGISTRY_ALLOW_OPEN_REGISTRATION') == '1',
             database_url=os.getenv('REGISTRY_DATABASE_URL', 'sqlite:///./registry.db'),

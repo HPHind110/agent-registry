@@ -16,12 +16,14 @@ def credential(auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
 
 def service(request: Request):
     with request.app.state.sessions() as session:
-        yield RegistryService(session, request.app.state.settings, request.app.state.clock)
+        yield RegistryService(session, request.app.state.settings, request.app.state.clock, request.app.state.identity)
 
 
 @router.post('/agents', response_model=Registration, response_model_exclude_none=True, status_code=201,
              responses={200: {'model': Registration}, 401: {'description': 'Invalid ownership credential'},
                         403: {'description': 'Join token required or invalid'},
+                        409: {'description': 'Identity provisioning in progress or requires reconciliation'},
+                        502: {'description': 'Identity service configuration, authorization or response error'},
                         503: {'description': 'New registrations disabled or database unavailable'}})
 def register(card: AgentCard, response: Response, token=Depends(credential), svc=Depends(service),
              join_token: str | None = Header(default=None, alias='X-Registry-Join-Token')):

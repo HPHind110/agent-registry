@@ -74,6 +74,7 @@ class AgentView(AgentCard):
 
 class Registration(AgentView):
     credential: str | None = None
+    identity_client_secret: str | None = None
     heartbeat_interval_seconds: int
     ttl_seconds: int
 

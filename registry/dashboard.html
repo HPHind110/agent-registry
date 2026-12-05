@@ -61,9 +61,14 @@ button{border:1px solid transparent;border-radius:8px;background:#17684e;color:w
 <dialog id="secret" aria-labelledby="secret-title">
 <h2 id="secret-title">Agent đã được đăng ký</h2><p id="secret-agent"></p>
 <div class="notice info">Lưu credential ngay. Server chỉ cấp khóa này một lần và không có chức năng lấy lại. Khóa sẽ bị xóa khỏi trang khi bạn đóng thông báo.</div>
-<label class="field">Credential mới<input id="new-token" class="credential" type="password" readonly autocomplete="off" spellcheck="false"></label>
+<label class="field">Registry ownership credential · Quản lý Agent Card và heartbeat<input id="new-token" class="credential" type="password" readonly autocomplete="off" spellcheck="false"></label>
 <div class="actions" style="margin-top:12px"><button class="secondary" id="reveal-token">Hiện khóa</button><button id="copy-token">Sao chép credential</button></div><p id="copy-message" class="muted" role="status"></p>
 <div class="actions"><button id="download-key">Tải credential</button><button class="secondary" id="download-config">Tải cấu hình JSON</button></div>
+<div id="identity-section" class="subsection" hidden>
+<label class="field">Identity client secret · Xin JWT để gọi Broker<input id="identity-secret" class="credential" type="password" readonly autocomplete="off" spellcheck="false"></label>
+<p>Khóa Identity chỉ được cấp trong lần tạo ID này. Tải và giữ riêng trên máy Provider trước khi đóng.</p>
+<button class="secondary" id="download-identity">Tải Identity client secret</button>
+</div>
 <p>Mất credential có thể khiến bạn mất quyền sửa card hoặc đăng ký lại ID. Giữ file khóa riêng trên máy Provider, ngoài repository.</p>
 <p><b>Python SDK:</b> Cài package trong project của bạn, trỏ SDK tới file credential rồi chạy Provider để SDK đăng ký lại, retry và gửi heartbeat.</p>
 <p><b>REST:</b> Provider chạy độc lập và tự lên lịch heartbeat bằng Bearer credential. Khi lease hết, gửi lại card và credential để đăng ký lại.</p>
@@ -97,6 +102,9 @@ function message(id, text = '', error = false) {
   const el = $(id); el.textContent = text; el.className = 'notice' + (error ? ' error' : ''); el.hidden = !text;
 }
 function errorText(status, body) {
+  if (typeof body?.detail === 'string' && body.detail.startsWith('Identity ')) {
+    return 'Đăng ký chưa hoàn tất. ' + body.detail;
+  }
   const known = {403:'Cần join token hợp lệ để tạo ID mới. Liên hệ quản trị Registry.',401:'Credential thiếu hoặc không đúng. Nếu ID đã tồn tại, hãy mở Agent đó và chọn Đăng ký lại với khóa cũ.',404:'Agent không còn tồn tại. Hãy làm mới danh bạ.',409:'Lease đã hết hạn. Hãy chọn Đăng ký lại bằng credential của Agent.',503:'Registry hoặc cơ sở dữ liệu tạm không sẵn sàng. Thử lại sau.'};
   if (status === 503 && body?.detail === 'New registrations are disabled') return 'Registry đang khóa tạo ID mới. Liên hệ quản trị Registry.';
   if (status === 422 && Array.isArray(body?.detail)) return 'Dữ liệu chưa hợp lệ:\n' + body.detail.map(e => (e.loc || []).filter(x => x !== 'body').join('.') + ': ' + e.msg).join('\n');
@@ -187,6 +195,8 @@ $('card-form').addEventListener('submit',async event => {
         AGENT_CREDENTIAL_FILE: 'agent-' + result.agent_id + '.credential'
       };
       $('secret-agent').textContent = result.agent_id + ' · ' + result.status + ' · Heartbeat mỗi ' + result.heartbeat_interval_seconds + 's · Lease ' + result.ttl_seconds + 's'; $('new-token').value = result.credential; $('new-token').type = 'password';
+      $('identity-secret').value = result.identity_client_secret || '';
+      $('identity-section').hidden = !$('identity-secret').value;
       $('reveal-token').textContent = 'Hiện khóa'; $('saved-token').checked = false; $('secret-done').disabled = true; $('copy-message').textContent = ''; $('secret').showModal();
     } else message('page-message',editorMode === 'edit' ? 'Đã cập nhật Agent Card. Lease không thay đổi.' : 'Đã đăng ký lại Agent và gia hạn lease.');
     refresh();
@@ -197,7 +207,9 @@ $('editor-cancel').onclick = () => $('editor').close();
 $('editor').addEventListener('cancel',event => { if (editorBusy) event.preventDefault(); });
 $('editor').addEventListener('close',() => { $('join-token').value = ''; $('editor-token').value = ''; });
 $('secret').addEventListener('cancel',event => event.preventDefault());
-$('secret').addEventListener('close',() => { $('new-token').value = ''; downloadConfig = null; });
+$('secret').addEventListener('close',() => {
+  $('new-token').value = ''; $('identity-secret').value = ''; $('identity-section').hidden = true; downloadConfig = null;
+});
 $('saved-token').onchange = () => { $('secret-done').disabled = !$('saved-token').checked; };
 $('secret-done').onclick = () => { if ($('saved-token').checked) $('secret').close(); };
 $('reveal-token').onclick = () => { const show = $('new-token').type === 'password'; $('new-token').type = show ? 'text' : 'password'; $('reveal-token').textContent = show ? 'Ẩn khóa' : 'Hiện khóa'; };
@@ -209,6 +221,11 @@ function downloadFile(name, contents, type) {
 }
 $('download-key').onclick = () => {
   if (downloadConfig) downloadFile(downloadConfig.AGENT_CREDENTIAL_FILE, $('new-token').value, 'text/plain');
+};
+$('download-identity').onclick = () => {
+  if (downloadConfig && $('identity-secret').value) {
+    downloadFile('agent-' + downloadConfig.AGENT_ID + '.identity-secret', $('identity-secret').value, 'text/plain');
+  }
 };
 $('download-config').onclick = () => {
   if (downloadConfig) downloadFile('agent-' + downloadConfig.AGENT_ID + '.json', JSON.stringify(downloadConfig, null, 2), 'application/json');

@@ -256,3 +256,21 @@ Trước khi tích hợp liên nhóm, nên chạy toàn bộ bốn nhóm test tr
 Ngày 24/11/2026 trên Windows, `python -m pytest -q` qua 115 test (7 test launcher), kèm một cảnh báo deprecation từ Starlette TestClient. Bảy test Dashboard và hai script smoke ở mục 7 cũng qua.
 
 Các test launcher giải nén bộ ZIP, chạy file CMD với JSON trong đường dẫn có dấu cách, kiểm tra cấu hình đã đổi/mất, health lỗi, nhiều Agent, nội dung profile và lệnh unregister sau SIGINT. Kiểm tra SIGINT dùng tín hiệu trong tiến trình Python. Các bài thử dùng HTTP loopback và Registry tạm. Máy kiểm tra local không có Linux/WSL. GitHub Actions PR #5 đã ghi nhận Windows và Ubuntu Python 3.11 chạy thành công 24/24 test Companion/launcher trên mỗi hệ điều hành. Trên Windows, hai Agent độc lập File Organizer (8101) và Study Planner (8102) đã qua kiểm thử live re-registration, heartbeat, Agent shutdown/recovery và Companion Ctrl+C/restart. Bài kiểm thử này không chứng minh invocation liên mạng.
+
+## 9. Nghiệm thu Identity trên VPS (05/12/2026)
+
+Phiên bản `385ce04` và merge `62e8b3c` có cùng nội dung code theo git diff. Các kết quả dưới đây là kết quả chạy thủ công do nhóm Registry ghi nhận, không phải CI độc lập.
+
+| Kiểm thử | Kết quả |
+|---|---|
+| Windows Python 3.13.15 | 156/156, 2 deprecation warnings |
+| Windows Node Dashboard | 8/8 |
+| Live regression local + Identity | 12/12: re-register, heartbeat qua TTL, unregister, giữ hai khóa |
+| Ubuntu Python 3.12.3 preflight | 156/156, 1 warning |
+| Schema trên bản sao DB | 8/8 ID + ownership hash giữ nguyên, integrity ok |
+| Production Phase A/B | Health loopback và HTTPS OK, runtime provisioning ON, admission bảo vệ |
+| Production Agent mới | HTTP 201, secret xin JWT HTTP 200, claims issuer/subject/audience/scope đúng |
+| Agent cũ Study Planner | 6 heartbeat HTTP 200 trong 51 giây |
+| Production DB sau nghiệm thu | 9 Agent, 8 ownership hash cũ giữ nguyên, integrity ok, 0 reservation |
+
+332 lượt chạy test thành công (156 Python chạy trên hai OS, 8 Dashboard, 12 live regression), không phải 332 test độc lập. Các thử nghiệm deployment và JWT là bổ sung. Log production cho thấy heartbeat Agent cũ; chưa lưu bằng chứng riêng response re-register 200 của Agent cũ. JWT được decode để đối chiếu claims, chưa xác minh chữ ký bằng Broker. Chưa nghiệm thu Broker HTTPS/JWT authorization, trao đổi message end-to-end, rotation/recovery toàn diện hoặc tải lớn. Không gửi JWT qua HTTP public.

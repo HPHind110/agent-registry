@@ -4,6 +4,16 @@
 
 Tài liệu này phân biệt **chạy Registry** (process/backend/database) với **truy cập Registry** (browser, CLI, HTTPS và REST API). Ví dụ dùng Ubuntu 24.04 và Windows PowerShell. Đường dẫn, username, IP và port phải được điều chỉnh theo môi trường thực tế.
 
+## Trạng thái VPS (05/12/2026)
+
+Commit ứng dụng `62e8b3c` (PR #8) đã triển khai, provisioning ON, open registration OFF, admission qua Join Token. SQLite production: `/var/lib/agent-registry/registry.db`. Không copy DB local lên VPS. Caddy và loopback giữ nguyên. Hai file môi trường root:root, kiểm soát quyền truy cập; `identity.env` đã xác nhận 600. Drop-in đang dùng: `override.conf` nạp admission.env, `zz-identity.conf` nạp identity.env sau đó; không còn UnsetEnvironment cho Join Token. Không tạo lại các file đã có theo ví dụ bên dưới.
+
+Đã thử trên bản sao DB trước rollout, chạy 156 Python test trên Ubuntu, backup nhất quán trước đổi commit và giữ nguyên 8 ownership hash; sau đăng ký thử qua HTTPS có 9 Agent, integrity ok, 0 reservation, Agent cũ heartbeat 200 liên tục. Agent mới xin JWT thành công; Broker end-to-end chưa nghiệm thu.
+
+**Rollout lần sau:** pin commit đã review, snapshot bằng SQLite Backup API, preflight trên bản sao, triển khai khi có thể restart. Đóng admission nếu provisioning OFF trong giai đoạn chuyển tiếp. Nếu nhiều EnvironmentFile gán cùng biến, file sau ghi đè file trước; để đóng admission chắc chắn có thể dùng `UnsetEnvironment=REGISTRY_JOIN_TOKEN` cùng open registration OFF. Gỡ drop-in tạm thời trước khi bật Identity; kiểm tra runtime chỉ in boolean, không in /proc environ hay service secret. Khi rollback cấu hình, phục hồi drop-in Phase A và giữ database hiện hành. Không restore snapshot nếu chỉ rollback cấu hình.
+
+**Kết nối Identity:** lần thử urllib từ VPS trả HTTP 403, HTTPX trả 200; nguyên nhân chính xác chưa xác định. Dùng HTTPX cùng cấu hình Registry để kiểm tra service JWT trước restart, không in token; không vô hiệu TLS hay bypass bảo vệ. Nếu 403 tái diễn, phối hợp nhóm Identity bằng mã HTTP/CF-Ray (không gửi header bí mật). Secret từng bị lộ phải được rotate trước sử dụng; Join Token từng chia sẻ trong bài đăng lớp cũng cần rotate và phân phối riêng.
+
 ## Identity auto-provisioning
 
 **Chuẩn bị trên staging.** Xác nhận với nhóm Identity đúng issuer, tài khoản service `registry`, grant `identity:provision` cho audience `urn:mi4304:staging:identity`. Lấy service secret qua kênh riêng. Code chỉ gửi HTTPS tới origin cấu hình, dùng CA tin cậy mặc định và timeout mạng 4 giây theo từng thao tác HTTP. JWT được cache trong RAM theo từng process tới 30 giây trước khi hết hạn. Mặc định provisioning tắt.
@@ -23,7 +33,7 @@ REGISTRY_IDENTITY_CLIENT_SECRET=<service-secret-do-nhom-Identity-cap>
 Khi bật tính năng, Registry cũng yêu cầu `REGISTRY_JOIN_TOKEN` có giá trị ngay lúc khởi động, kể cả nếu cấu hình local cho phép đăng ký mở.
 
 3. Trong drop-in của `sudo systemctl edit agent-registry`, thêm `EnvironmentFile=/etc/agent-registry/identity.env` trong phần `[Service]`, giữ dòng nạp admission hiện có. Cập nhật checkout tới commit đã duyệt theo quy trình bên dưới. Chạy `sudo systemctl daemon-reload`, `sudo systemctl restart agent-registry`, `systemctl is-active agent-registry` và kiểm tra `/v1/health`. Việc đổi environment chỉ cần restart Registry. Cấu hình sai cú pháp hoặc thiếu biến bắt buộc khi bật sẽ khiến Registry từ chối khởi động. Service secret/grant sai chỉ được phát hiện khi gọi Identity.
-4. Trên **Registry và Identity staging** đã được cấp quyền, tạo một ID thử mới qua Dashboard, tải hai khóa riêng, xác minh re-register và heartbeat bằng ownership. Dùng Identity secret xin JWT Broker theo hướng dẫn tích hợp, xác minh audience/scope trên Broker staging. Quan sát một Agent cũ tiếp tục gửi heartbeat. Một GET health thành công chỉ xác nhận kết nối Registry/DB.
+4. Trên **Registry và Identity staging** đã được cấp quyền, tạo một ID thử mới qua Dashboard, tải JSON và hai khóa riêng, xác minh re-register và heartbeat bằng ownership. Dùng Identity secret xin JWT Broker theo hướng dẫn tích hợp, xác minh audience/scope trên Broker staging. Quan sát một Agent cũ tiếp tục gửi heartbeat. Một GET health thành công chỉ xác nhận kết nối Registry/DB.
 5. Để kiểm tra local với DB tạm và HTTP giả, chạy `python -m pytest tests/test_identity.py -q` và `node --test tests/dashboard.test.cjs`. Các test tự tạo service credential cho fixture.
 
 **Đối soát khi Registry trả lỗi “reconciliation”.** SQLite có thêm bảng `identity_reservations(agent_id, attempt, started_at)`. Mỗi dòng giữ một ID trước cuộc gọi mạng. Pending có thể là request đang chạy, process đã dừng hoặc Identity đã tạo client. Bảng chỉ lưu metadata, không lưu JWT, Agent secret hay ownership plaintext.

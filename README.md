@@ -1,16 +1,19 @@
 # Agent Registry
 
-Agent Registry là dịch vụ **đăng ký, khám phá và theo dõi vòng đời các Agent** trong một hệ thống phân tán. Mỗi Provider công bố thông tin về khả năng và địa chỉ truy cập thông qua *Agent Card*. Client tra cứu Agent phù hợp theo domain/capability, sau đó gửi yêu cầu nghiệp vụ trực tiếp tới Provider.
+Agent Registry là dịch vụ **đăng ký, khám phá và theo dõi vòng đời các Agent** trong một hệ thống phân tán. Mỗi Provider công bố thông tin về khả năng và địa chỉ truy cập thông qua *Agent Card*. Client tra cứu Agent phù hợp theo domain/capability, sau đó gọi Provider trực tiếp hoặc trao đổi qua Message Broker theo contract liên nhóm.
 
 Dự án được xây dựng cho học phần **Hệ thống phân tán** bằng Python, FastAPI, SQLAlchemy và SQLite. Registry tập trung vào **service discovery và lifecycle metadata**; nó không thay thế Message Broker, API Gateway hay hệ thống điều phối Agent.
 
 **Dịch vụ đang triển khai:** [Dashboard HTTPS](https://103-180-134-53.sslip.io/) · [Swagger / OpenAPI](https://103-180-134-53.sslip.io/docs) · [Companion v1.0](https://github.com/HPHind110/agent-registry/releases/tag/companion-v1.0.0)
+
+**Trạng thái triển khai (05/12/2026):** VPS chạy commit `62e8b3c` (PR #8), Identity Auto-provisioning đã bật và nghiệm thu. ID mới nhận hai khóa riêng; ID cũ giữ ownership và cần cấp Identity riêng nếu dùng Broker. Local mặc định tắt provisioning. Broker HTTPS/JWT end-to-end chưa được nghiệm thu.
 
 ## 1. Chức năng chính
 
 | Chức năng | Mô tả |
 |---|---|
 | **Registration** | Đăng ký Agent Card gồm ID, tên, domain, capabilities, endpoint và version. |
+| **Identity Auto-provisioning** | Tạo Identity client khi đăng ký ID mới; trả secret một lần để Agent xin JWT. |
 | **Discovery** | Tìm Provider theo domain, capability và trạng thái hoạt động. |
 | **Lifecycle** | Theo dõi heartbeat, lease, trạng thái `ONLINE`, `SUSPECT`, `UNREACHABLE`, `UNREGISTERED`. |
 | **Ownership** | Bảo vệ Agent ID bằng credential riêng; tạo ID mới trên production cần Join Token. |
@@ -28,6 +31,10 @@ flowchart LR
     S["Provider SDK / REST<br/>(tùy chọn)"] --> R
     W["Web Dashboard"] --> R
     R --> DB[("SQLite")]
+    R -->|"Provision new ID via HTTPS"| I["Identity Server"]
+    P -->|"OAuth client credentials"| I
+    C -->|"Messaging (per Broker contract)"| B["Message Broker"]
+    B -->|"Lookup"| R
     C["Client / Consumer"] -->|"Discovery"| R
     C -->|"Direct business invocation"| P
 ```
@@ -37,7 +44,7 @@ flowchart LR
 - **Companion** chạy cạnh Provider, dùng file cấu hình và credential đã cấp để tự re-register, heartbeat và phục hồi trạng thái; có thể thay bằng SDK/REST tự tích hợp.
 - **Consumer** hỏi Registry để nhận endpoint, sau đó kết nối trực tiếp tới Provider theo giao thức nghiệp vụ mà hai bên đã thống nhất.
 
-Một Agent có thể vừa là Provider, vừa là Consumer. Consumer chỉ đi tìm dịch vụ thì **không bắt buộc đăng ký** vào Registry.
+Một Agent có thể vừa là Provider, vừa là Consumer. Consumer chỉ đi tìm dịch vụ thì **không bắt buộc đăng ký** vào Registry. Consumer dùng Broker cần Identity client theo hợp đồng liên nhóm; không dùng quyền discovery công khai thay cho JWT.
 
 ## 2. Truy cập Registry và chọn mô hình sử dụng
 
@@ -80,12 +87,15 @@ Ví dụ một Provider cung cấp chức năng dự báo:
 
 ### Bước 2 — Đăng ký qua Dashboard
 
-Nếu quản trị viên bật cấp tài khoản Identity, khi **tạo ID mới** Dashboard cho tải thêm `agent-<id>.identity-secret`. Lưu file này để Agent xin JWT gọi Broker. File `.credential` vẫn dùng riêng cho Registry và Companion. Hai khóa chỉ được cấp ở lần tạo thành công. [Hợp đồng đăng ký](docs/api_contract.md) · [Cấu hình và đối soát](docs/deployment.md#identity-auto-provisioning).
+Trên VPS chung, Identity đang bật: khi **tạo ID mới** Dashboard cho tải thêm `agent-<id>.identity-secret`. Lưu file này để Agent xin JWT gọi Broker. File `.credential` vẫn dùng riêng cho Registry và Companion. Hai khóa chỉ được cấp ở lần tạo thành công. [Hợp đồng đăng ký](docs/api_contract.md) · [Cấu hình và đối soát](docs/deployment.md#identity-auto-provisioning).
 
 1. Bật HTTP Agent theo hướng dẫn của nhóm phát triển.
 2. Mở [Registry Dashboard](https://103-180-134-53.sslip.io/) → **Đăng ký Agent**, nhập các trường của Agent Card.
 3. Khi tạo **Agent ID mới**, nhập **Join Token** được nhóm vận hành cấp qua kênh riêng. ID đã tồn tại cần **ownership credential** tương ứng để đăng ký lại.
-4. Sau khi tạo mới thành công, tải **credential** và **cấu hình JSON** do Dashboard cung cấp. Đặt hai file cạnh nhau trong một thư mục riêng tư, **ngoài Git repository**.
+4. Sau HTTP 201, tải **credential**, **cấu hình JSON** và **Identity client secret**. Đặt JSON cạnh `.credential`; giữ cả ba file ngoài Git, không đưa Identity secret vào JSON. Lưu hai khóa ngay vì Registry không cấp lại khi re-register.
+5. Nếu dùng Broker, xin JWT bằng Agent ID + Identity secret theo [hướng dẫn tích hợp](docs/agent_integration.md#5-credential). Chỉ gửi JWT đến Broker HTTPS đã được xác nhận; không gửi qua HTTP public.
+
+ID mới phải khớp `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`. Agent cũ dùng ownership hiện có; không DELETE để xin Identity. Nếu dùng Broker Pull theo contract của Broker, `https://pull.invalid` là marker, không phải business URL để gọi trực tiếp.
 
 Join Token chỉ kiểm soát việc tạo ID mới; **không thay thế** ownership credential của một Agent đã đăng ký. Credential không được chia sẻ với Consumer hay đưa vào source code.
 

@@ -1,5 +1,7 @@
 # Provider Invocation Contract
 
+**Cập nhật 05/12/2026:** Registry Auto-provisioning đã bật trên VPS, nhưng invocation trực tiếp vẫn theo contract Provider; JWT audience Broker không tự động cấp quyền gọi mọi HTTP API. Broker Pull dùng `https://pull.invalid` theo quy ước nhóm Broker, không gọi URL này trực tiếp. Registry không forward payload. Agent dùng Broker xin JWT qua Identity bằng secret riêng ([Agent Integration](agent_integration.md#5-credential)); chỉ gửi token qua HTTPS đến Broker đã xác nhận. Chưa nghiệm thu Broker JWT end-to-end.
+
 [README](../README.md) · [Agent Integration](agent_integration.md) · [Registry API](api_contract.md)
 
 File này trả lời câu hỏi:

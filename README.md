@@ -34,7 +34,7 @@ Registry quản lý danh bạ và vòng đời, không chuyển tiếp request n
 1. Khởi động Agent và kiểm tra health URL.
 2. Mở [Dashboard](https://103-180-134-53.sslip.io/), điền Agent Card và Join Token được cấp riêng.
 3. Khi tạo ID mới trên Registry chung, tải JSON cấu hình, file `.credential` và file `.identity-secret`. Lưu ngoài Git; hai khóa chỉ được cấp một lần.
-4. Tải và chạy [Lifecycle Companion](docs/companion_onboarding.md) để duy trì heartbeat. Có thể dùng SDK hoặc REST thay thế.
+4. Tải và chạy [Lifecycle Companion](docs/agent_integration.md#lifecycle-companion) để duy trì heartbeat. Có thể dùng SDK hoặc REST thay thế.
 5. Nếu sử dụng Broker, dùng Identity secret để [xin JWT](docs/agent_integration.md#5-credential).
 
 Agent đã đăng ký dùng ownership credential cũ để re-register. Nếu chưa có Identity, liên hệ quản trị Identity để cấp riêng; không xóa Agent để lấy lại khóa.
@@ -48,7 +48,7 @@ $registry = "https://103-180-134-53.sslip.io"
 Invoke-RestMethod "$registry/v1/agents?capability=weather_forecast"
 ```
 
-Mặc định Registry trả các Agent ONLINE. Consumer gọi endpoint theo contract của Provider hoặc sử dụng Broker theo giao thức messaging. Xem [Invocation Contract](docs/invocation_contract.md).
+Mặc định Registry trả các Agent ONLINE. Consumer gọi endpoint theo contract của Provider hoặc sử dụng Broker theo giao thức messaging. Xem [Discovery và invocation](docs/agent_integration.md#6-consumer-discovery-và-invocation).
 
 ## Chạy Registry local
 
@@ -69,11 +69,9 @@ Mở [Dashboard local](http://127.0.0.1:8000/). Dữ liệu mặc định ở `.
 
 | Tài liệu | Nội dung |
 |---|---|
-| [Agent Integration](docs/agent_integration.md) | Tích hợp Provider, Consumer, Identity và SDK |
-| [Companion](docs/companion_onboarding.md) | Duy trì lifecycle không cần sửa source Agent |
+| [Agent Integration](docs/agent_integration.md) | Đăng ký, Companion, SDK, Identity và invocation |
 | [REST API](docs/api_contract.md) | Endpoint, authentication và mã lỗi |
 | [Architecture](docs/architecture.md) | Kiến trúc, dữ liệu và luồng xử lý |
-| [Invocation Contract](docs/invocation_contract.md) | Giao tiếp nghiệp vụ |
 | [Deployment](docs/deployment.md) | Cài đặt và vận hành Registry |
 | [Verification](docs/verification.md) | Kiểm thử |
 

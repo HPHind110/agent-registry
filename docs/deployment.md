@@ -17,7 +17,7 @@ Local chạy theo README, dùng database độc lập. Các bước dưới dàn
 
 ## 2. Cài đặt VPS mới
 
-Clone repo bằng tài khoản service, tạo virtualenv và cài dependencies:
+Chuẩn bị Git, Python 3.11+ (venv), sqlite3, Caddy và tài khoản service. Clone repo bằng tài khoản service, tạo virtualenv và cài dependencies:
 
 ```bash
 git clone https://github.com/HPHind110/agent-registry.git
@@ -179,11 +179,11 @@ git fetch origin main
 git log --oneline HEAD..origin/main
 ```
 
-Sau khi cập nhật, restart, kiểm tra health, ownership và lifecycle. Khi triển khai code mới với Identity tạm tắt, đóng admission để không tạo ID thiếu Identity. Cấu hình tạm có thể dùng open registration OFF và `UnsetEnvironment=REGISTRY_JOIN_TOKEN`; gỡ khi bật lại Identity.
+Sau khi cập nhật, restart, kiểm tra health, ownership và lifecycle. Khi triển khai code mới với Identity tạm tắt, đóng admission để không tạo ID thiếu Identity. Chỉ dùng `UnsetEnvironment=REGISTRY_JOIN_TOKEN` khi provisioning OFF và open registration OFF; gỡ khi bật lại Identity.
 
 ## 7. Rollback và phục hồi
 
-Rollback cấu hình/code không mặc nhiên cần restore DB. Giữ dữ liệu hiện hành và đối soát reservation trước khi quay về bản code không hiểu bảng này. Nếu bật lại Identity, giữ admission hợp lệ. Rollback không thu hồi các client Identity đã tạo.
+Rollback cấu hình/code không mặc nhiên cần restore DB. Giữ dữ liệu hiện hành. Trước khi quay về bản code không hiểu reservation, đóng admission cho ID mới trên mọi worker và đối soát toàn bộ reservation. Nếu bản cũ không hỗ trợ admission, không đưa nó ra Internet khi chưa có cơ chế chặn đăng ký tương đương. Nếu bật lại Identity, giữ admission hợp lệ. Rollback không thu hồi các client Identity đã tạo.
 
 Chỉ restore snapshot khi đã xác nhận cần hoàn nguyên dữ liệu và chấp nhận mất các thay đổi sau thời điểm backup. Dừng mọi writer, giữ DB hiện hành và các sidecar WAL/SHM/journal trong thư mục riêng, xác minh integrity của snapshot, cài lại DB đúng owner/mode 600 rồi khởi động. Không trộn sidecar của DB cũ với DB đã restore.
 

@@ -27,6 +27,15 @@ Node.js chỉ cần cho test Dashboard. Smoke test chạy process và HTTP thậ
 
 Fake clock mô phỏng lease và MockTransport mô phỏng lỗi HTTP để test nhanh, xác định được kết quả.
 
+### Build Companion
+
+```bash
+python scripts/build_companion.py
+python -m pytest tests/test_companion.py tests/test_companion_launchers.py -q
+```
+
+Artifact được tạo trong `downloads/`.
+
 ## 3. Nghiệm thu khi triển khai
 
 - Kiểm tra health qua loopback và HTTPS.

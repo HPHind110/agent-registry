@@ -1,6 +1,6 @@
 # Tích hợp Agent với Registry
 
-[README](../README.md) · [REST API](api_contract.md) · [Companion](companion_onboarding.md)
+[README](../README.md) · [REST API](api_contract.md)
 
 ## 1. Provider và Consumer
 
@@ -32,9 +32,30 @@ Endpoint là URL nghiệp vụ đầy đủ, phải truy cập được từ bê
 2. Mở [Dashboard](https://103-180-134-53.sslip.io/) và điền card. ID mới cần Join Token; ID đã có cần ownership credential.
 3. Sau khi tạo thành công, tải JSON cấu hình, ownership credential và Identity client secret (khi provisioning bật).
 4. Lưu các file ngoài Git. Giữ JSON cạnh file ownership hoặc chỉnh `AGENT_CREDENTIAL_FILE` cho đúng.
-5. Chạy [Lifecycle Companion](companion_onboarding.md) hoặc SDK/REST để gửi heartbeat.
+5. Chạy [Lifecycle Companion](#lifecycle-companion) hoặc SDK/REST để gửi heartbeat.
 
 Không chạy nhiều lifecycle manager cho cùng một ID. Khi Agent đã hết lease, re-register bằng ownership cũ trước khi tiếp tục heartbeat.
+
+### Lifecycle Companion
+
+Companion quản lý heartbeat và registration mà không cần sửa mã nguồn Agent. Yêu cầu Python 3.11+ và một health URL hỗ trợ GET, trả HTTP 2xx khi Agent sẵn sàng.
+
+1. Tải `registry-companion-kit.zip` từ [Release v1.0](https://github.com/HPHind110/agent-registry/releases/tag/companion-v1.0.0), giải nén toàn bộ.
+2. Khởi động Agent. Trên Windows, mở `registry-companion-start.cmd`; trên Linux, chạy `sh ./registry-companion-start.sh`.
+3. Chọn file JSON đã tải từ Dashboard và nhập health URL, ví dụ `http://127.0.0.1:9000/health`. Đường dẫn ownership tương đối được tính từ thư mục JSON. Kiểm tra `REGISTRY_URL`.
+4. Khi kiểm tra thành công, launcher lưu profile và chạy Companion. Giữ cửa sổ mở; kiểm tra Agent ONLINE trên Dashboard.
+5. Từ lần sau, khởi động Agent rồi mở launcher riêng đã tạo. Dùng New setup nếu cần đổi JSON hoặc health URL.
+
+Có thể chạy CLI trực tiếp trong thư mục chứa `.pyz` và JSON (Windows thay `python3` bằng `py -3`):
+
+```bash
+python3 registry-companion.pyz check --config agent-example.json --health-url http://127.0.0.1:9000/health
+python3 registry-companion.pyz start --config agent-example.json --health-url http://127.0.0.1:9000/health
+```
+
+Chỉ chạy start nếu check thành công. Check chỉ đọc; start xác thực ownership bằng re-register.
+
+Khi Agent dừng, Companion ngừng heartbeat nếu health probe lỗi và thử unregister sau ngưỡng lỗi. Khi Agent hoạt động lại, Companion tự re-register bằng ownership cũ. Nhấn Ctrl+C để dừng Companion và thử graceful unregister, không xóa Agent Card. Companion không sử dụng Identity secret hoặc xin JWT.
 
 ## 4. Provider bằng Python SDK
 
@@ -132,9 +153,46 @@ $providers = Invoke-RestMethod "$registry/v1/agents?domain=text&capability=echo_
 $providers | Select-Object agent_id, endpoint, status
 ```
 
-Consumer chọn Provider ONLINE rồi gọi đúng endpoint và contract nghiệp vụ. Không tự nối thêm path vào endpoint. Nếu sử dụng Broker, gửi message theo contract Broker thay vì gọi marker Pull.
+Chọn Provider ONLINE có capability phù hợp, sau đó thực hiện một trong hai hình thức giao tiếp dưới đây.
 
-Với các Provider dùng convention demo, SDK có helper `discover`, `invoke_first` và `invoke_with_rediscovery`. Xem [Invocation Contract](invocation_contract.md) để hiểu failover và điều kiện retry.
+### Direct HTTP
+
+Registry không quy định HTTP method, input/output schema hoặc business authentication. Consumer gọi đúng endpoint theo hợp đồng Provider; không tự nối path và không gửi ownership credential vào API nghiệp vụ.
+
+Các demo trong repository sử dụng quy ước POST JSON sau (không bắt buộc đối với Agent khác):
+
+```json
+{
+  "capability": "search_news",
+  "input": {"keyword": "Hanoi"}
+}
+```
+
+Response:
+
+```json
+{
+  "agent_id": "news-agent-01",
+  "capability": "search_news",
+  "output": {"articles": []}
+}
+```
+
+Consumer kiểm tra Agent ID, capability và output theo schema nghiệp vụ. Weather demo cũng hỗ trợ GET `/forecast?city=Hanoi`.
+
+### Messaging qua Broker
+
+Consumer tra cứu Agent ID rồi trao đổi message theo giao thức Broker. Xin JWT theo [mục Credential](#5-credential) và gửi Bearer token qua HTTPS. JWT có audience Broker không mặc nhiên cấp quyền gọi API nghiệp vụ khác. Nếu sử dụng Broker Pull, `https://pull.invalid` chỉ là marker, không phải URL để gọi trực tiếp.
+
+### Failover và rediscovery
+
+SDK cung cấp `discover`, `invoke_first` và `invoke_with_rediscovery` cho các Provider dùng quy ước demo.
+
+- `DiscoveryError`: không thực hiện được discovery; `InvocationError`: không có Provider phù hợp hoặc invocation thất bại.
+- `invoke_first` thử các Provider trong danh sách đến khi có response hợp lệ.
+- `invoke_with_rediscovery` chỉ thực hiện thêm một lượt discovery khi tất cả Provider lỗi và `safe_to_retry=True`. Mặc định tắt; lỗi HTTP 400/422 ở lượt đầu ngăn lượt bổ sung nếu lượt đó thất bại. Mỗi cặp Agent ID và endpoint chỉ được gọi một lần; binding mới cần được cập nhật trước khi discovery lại.
+
+Failover có thể thực hiện nghiệp vụ nhiều lần. Chỉ retry tác vụ có side effect khi bảo đảm idempotency.
 
 ## 7. Đổi endpoint và xử lý lỗi
 
@@ -146,7 +204,11 @@ Dừng lifecycle manager, cập nhật Agent Card bằng ownership, đồng bộ
 | Re-register trả 401 | Kiểm tra ownership đúng ID |
 | Heartbeat trả 409 | Re-register bằng ownership cũ |
 | Tạo ID trả 409/502/503 | Kiểm tra thông báo; nếu cần đối soát Identity, không retry liên tục |
-| Agent UNREACHABLE | Kiểm tra process, health và lifecycle manager |
+| Không đọc được JSON/credential hoặc Card differs | Kiểm tra đường dẫn, quyền đọc và đồng bộ Agent Card |
+| Cannot acquire lock | Kiểm tra lifecycle manager khác đang chạy cùng ID |
+| Agent health unavailable / UNREACHABLE | Kiểm tra process, health URL GET và lifecycle manager |
+| Registry mất kết nối | Giữ Companion chạy để tự retry |
+| HTTP 400/422 khi gọi nghiệp vụ | Kiểm tra capability và input theo contract |
 | ONLINE nhưng gọi nghiệp vụ lỗi | Kiểm tra mạng, endpoint và contract từ máy gọi |
 
 Chi tiết lỗi API: [REST API](api_contract.md).

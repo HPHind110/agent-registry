@@ -12,7 +12,8 @@ Trong repository, Weather và News là provider minh họa; Travel và Planner l
 
 | Thành phần / khái niệm | Trách nhiệm và ranh giới |
 |---|---|
-| Agent Registry | Lưu card, xác minh ownership, cập nhật binding, suy luận trạng thái và trả kết quả discovery |
+| Agent Registry | Lưu card, xác minh ownership, cập nhật binding, suy luận trạng thái, discovery và yêu cầu cấp Identity khi tạo ID mới |
+| Identity Server | Quản lý client/grant, cấp client secret và phát hành JWT; Broker chịu trách nhiệm xác minh token |
 | Provider Agent | Chạy business API; dùng Companion, SDK hoặc REST để register, heartbeat và unregister |
 | Client / Consumer | Discovery, gọi provider trực tiếp, kiểm tra output và xử lý lỗi |
 | Message Broker | Chuyển/phân phối thông điệp; Registry không làm việc này |
@@ -31,6 +32,8 @@ flowchart TD
     C[Consumer discovery] --> API
     API --> S[RegistryService]
     S --> DB[(SQLAlchemy / SQLite)]
+    S --> IC[IdentityClient]
+    IC -->|HTTPS OAuth and provisioning| ID[Identity Server]
     S --> L[Lease / status logic]
     O[Health observer] --> DB
     O --> L
@@ -41,6 +44,7 @@ flowchart TD
 | `registry/main.py` | App factory, lifespan, dependency state và xử lý lỗi |
 | `registry/routes.py`, `schemas.py` | REST, Bearer extraction, validation và response models |
 | `registry/service.py` | Registration, ownership, mutation, lookup và discovery |
+| `registry/identity_client.py` | HTTPS OAuth client credentials, cache service JWT, cấp Identity và phân loại lỗi |
 | `registry/database.py` | ORM model, session/engine, khởi tạo và nâng cấp schema đơn giản |
 | `registry/leases.py` | Enum và hàm suy luận trạng thái theo clock |
 | `registry/health.py` | Observer mỗi giây để log thay đổi; không probe hoặc ghi status |
@@ -97,6 +101,27 @@ sequenceDiagram
 **Sơ đồ trên mô tả nhánh SDK nhúng vào Provider.** Với Companion, một tiến trình độc lập kiểm tra health URL nội bộ của Provider, thực hiện re-registration/heartbeat bằng credential Dashboard và cố gắng unregister khi Agent không khỏe hoặc Companion dừng. Chỉ sử dụng một lifecycle manager cho mỗi Agent ID.
 
 Context `registered_agent` tạo task nền rồi trả quyền điều khiển ngay, không đợi đăng ký thành công mới mở business API. Mỗi startup gửi card hiện tại; re-registration giữ ownership và registered_at, cập nhật binding và lease. Cấu hình provider có thể ghi đè chỉnh sửa card trên dashboard ở lần re-registration sau.
+
+### Identity auto-provisioning (ID mới)
+
+```mermaid
+sequenceDiagram
+    participant P as Agent/Dashboard
+    participant R as Registry
+    participant D as SQLite
+    participant I as Identity
+    P->>R: POST Agent Card + Join Token
+    R->>D: Commit reservation
+    R->>I: OAuth service JWT
+    R->>I: POST /clients with agent_id
+    I-->>R: Client secret
+    R->>D: Commit card + remove reservation
+    R-->>P: 201 ownership + identity_client_secret
+    P->>I: OAuth Agent credentials
+    I-->>P: Agent JWT for Broker
+```
+
+Provisioning mặc định OFF ở local, ON trên VPS chung từ 05/12/2026. Reservation bền vững chặn replay khi kết quả cấp client không rõ; không giữ transaction SQLite trong lúc gọi mạng. Identity secret và JWT không lưu trong SQLite. Re-register/heartbeat chỉ kiểm tra ownership, không cấp Identity lại. Identity không phải nơi Registry xác minh ownership; Broker tự xác minh JWT, chưa nghiệm thu end-to-end. Consumer chỉ discovery không cần Identity, nhưng messaging yêu cầu danh tính theo hợp đồng liên nhóm. Xem [đối soát](deployment.md#identity-auto-provisioning).
 
 ## 6. Discovery and Direct Invocation
 
